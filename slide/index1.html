@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en" >
+<head>
+  <meta charset="UTF-8">
+  <title>Double Slider Sign in/up Form</title>
+  <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.14.0/css/all.min.css'><link rel="stylesheet" href="./style1.css">
+
+</head>
+<body>
+<!-- partial:index.partial.html -->
+<div class="container" id="container">
+	<div class="form-container sign-up-container">
+		<form id="signupForm" action="#">
+			<h1>Create Account</h1>
+			<div class="social-container">
+				<a href="#" class="social" id="googleSignUpBtn" onclick="handleSocialSignup(event, 'google')"><i class="fab fa-google-plus-g"></i></a>
+				<a href="#" class="social" id="steamSignUpBtn" onclick="handleSocialSignup(event, 'steam')"><i class="fab fa-steam"></i></a>
+				<a href="#" class="social" id="xboxSignUpBtn" onclick="handleSocialSignup(event, 'xbox')"><i class="fab fa-xbox"></i></a>
+				<a href="#" class="social" id="epicSignUpBtn" onclick="handleSocialSignup(event, 'epic')"><i class="fab fa-windows"></i></a>
+			</div>
+			<span>or use your email for registration</span>
+			<label class="account-type">
+				<input type="radio" name="accountType" value="individual" checked />
+				<span>Individual</span>
+			</label>
+			<label class="account-type">
+				<input type="radio" name="accountType" value="group" />
+				<span>Group</span>
+			</label>
+			<input type="text" id="signupUserName" placeholder="User name" required />
+			<input type="text" id="signupDisplayName" placeholder="Displayed name" required />
+			<input type="email" id="signupEmail" placeholder="Email" required />
+			<input type="password" id="signupPassword" placeholder="Create password" required />
+			<button type="submit">Sign Up</button>
+		</form>
+	</div>
+	<div class="form-container sign-in-container">
+		<form action="#">
+			<h1>Sign in</h1>
+			<div class="social-container">
+				<a href="#" class="social"><i class="fab fa-facebook-f"></i></a>
+				<a href="#" class="social" id="googleSignInBtn" onclick="handleSocialSignup(event, 'google')"><i class="fab fa-google-plus-g"></i></a>
+				<a href="#" class="social" id="steamSignInBtn" onclick="handleSocialSignup(event, 'steam')"><i class="fab fa-steam"></i></a>
+				<a href="#" class="social" id="xboxSignInBtn" onclick="handleSocialSignup(event, 'xbox')"><i class="fab fa-xbox"></i></a>
+				<a href="#" class="social" id="epicSignInBtn" onclick="handleSocialSignup(event, 'epic')"><i class="fab fa-windows"></i></a>
+			</div>
+			<span>or use your account</span>
+			<input type="email" placeholder="Email" />
+			<input type="password" placeholder="Password" />
+			<a href="#">Forgot your password?</a>
+			<button>Sign In</button>
+		</form>
+	</div>
+	<div class="overlay-container">
+		<div class="overlay">
+			<div class="overlay-panel overlay-left">
+				<h1>Welcome Back!</h1>
+				<p>To keep connected with us please login with your personal info</p>
+				<button class="ghost" id="signIn">Sign In</button>
+			</div>
+			<div class="overlay-panel overlay-right">
+				<h1>Hello, Friend!</h1>
+				<p>Enter your personal details and start journey with us</p>
+				<button class="ghost" id="signUp">Sign Up</button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<div id="socialFollowUp" class="follow-up-modal">
+	<div class="follow-up-card">
+		<h2>Create your profile</h2>
+		<p>Are you signing up as an individual or a group?</p>
+		<div class="follow-up-options">
+			<button type="button" class="follow-up-btn" onclick="setAccountTypeAndCreate('individual')">Individual</button>
+			<button type="button" class="follow-up-btn" onclick="setAccountTypeAndCreate('group')">Group</button>
+		</div>
+		<button type="button" class="follow-up-cancel" onclick="closeFollowUp()">Cancel</button>
+	</div>
+</div>
+<!-- partial -->
+  <script  src="./script1.js"></script>
+
+  <!-- Google OAuth Handler -->
+  <script>
+    // Gmail OAuth Configuration
+    const GOOGLE_CLIENT_ID = 'YOUR_GOOGLE_CLIENT_ID_HERE'; // Replace with your Client ID
+    const REDIRECT_URI = 'http://localhost:8000/auth/callback'; // Replace with your redirect URI
+    const SCOPES = 'openid email profile';
+
+    let pendingSocialSignup = null;
+
+    function handleSocialSignup(event, provider) {
+      event.preventDefault();
+      pendingSocialSignup = { provider: provider };
+      document.getElementById('socialFollowUp').classList.add('active');
+    }
+
+    function handleGoogleSignIn(event) {
+      event.preventDefault();
+      redirectToGoogleAuth('signin');
+    }
+
+    function handleGoogleSignUp(event) {
+      event.preventDefault();
+      redirectToGoogleAuth('signup');
+    }
+
+    function setAccountTypeAndCreate(accountType) {
+      closeFollowUp();
+      const profile = {
+        id: 'user_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        accountType: accountType,
+        username: document.getElementById('signupUserName') ? document.getElementById('signupUserName').value : '',
+        displayName: document.getElementById('signupDisplayName') ? document.getElementById('signupDisplayName').value : '',
+        email: document.getElementById('signupEmail') ? document.getElementById('signupEmail').value : '',
+        provider: pendingSocialSignup ? pendingSocialSignup.provider : 'email',
+        savedGames: [],
+        tournaments: [],
+        createdAt: new Date().toISOString()
+      };
+      localStorage.setItem('galactic_profile', JSON.stringify(profile));
+      window.location.href = '../profile.html';
+    }
+
+    function closeFollowUp() {
+      document.getElementById('socialFollowUp').classList.remove('active');
+      pendingSocialSignup = null;
+    }
+
+    function redirectToGoogleAuth(mode) {
+      // Store the mode for handling after redirect
+      sessionStorage.setItem('authMode', mode);
+
+      // Build Gmail OAuth URL
+      const authURL = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authURL.searchParams.append('client_id', GOOGLE_CLIENT_ID);
+      authURL.searchParams.append('redirect_uri', REDIRECT_URI);
+      authURL.searchParams.append('response_type', 'code');
+      authURL.searchParams.append('scope', SCOPES);
+      authURL.searchParams.append('access_type', 'offline');
+      authURL.searchParams.append('prompt', 'consent');
+
+      // Redirect to Gmail authentication
+      window.location.href = authURL.toString();
+    }
+
+    document.getElementById('signupForm').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const profile = {
+        id: 'user_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        accountType: document.querySelector('input[name="accountType"]:checked').value,
+        username: document.getElementById('signupUserName').value,
+        displayName: document.getElementById('signupDisplayName').value,
+        email: document.getElementById('signupEmail').value,
+        provider: 'email',
+        savedGames: [],
+        tournaments: [],
+        createdAt: new Date().toISOString()
+      };
+      localStorage.setItem('galactic_profile', JSON.stringify(profile));
+      window.location.href = '../profile.html';
+    });
+  </script>
+
+</body>
+</html>

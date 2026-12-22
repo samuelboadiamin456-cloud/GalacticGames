@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Galactic Profile</title>
+  <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.14.0/css/all.min.css'><link rel="stylesheet"="./style1.css"><link rel="stylesheet" href="./assets/css/style.css">
+
+</head>
+<body>
+<!-- partial:index.partial.html -->
+<div class="container">
+	<div class="profile-page">
+		<div class="profile-header">
+			<div class="profile-avatar">
+				<i class="fas fa-user-circle" style="font-size: 80px; color: #FF416C;"></i>
+			</div>
+			<div class="profile-info">
+				<h1 id="profileDisplayName">Welcome Back!</h1>
+				<p id="profileEmail"></p>
+			</div>
+		</div>
+
+		<div class="profile-section" id="savedGamesSection">
+			<h2 class="section-title">Saved Games</h2>
+			<div class="games-grid" id="savedGamesGrid">
+				<p class="empty-state">No saved games yet. Start by hosting or joining a tournament.</p>
+			</div>
+		</div>
+
+		<div class="profile-section" id="joinedTournamentsSection">
+			<h2 class="section-title">Joined Tournaments</h2>
+			<div class="tournaments-list" id="joinedTournamentsList">
+				<p class="empty-state">No tournaments joined yet.</p>
+			</div>
+		</div>
+
+		<div class="profile-section" id="recommendedTournamentsSection">
+			<h2 class="section-title">Recommended Tournaments</h2>
+			<div class="tournaments-grid" id="recommendedTournamentsGrid">
+				<p class="empty-state">No recommendations available.</p>
+			</div>
+		</div>
+
+		<div class="profile-actions">
+			<button class="btn" onclick="logout()">Logout</button>
+		</div>
+	</div>
+</div>
+<!-- partial -->
+  <script  src="./slide/script1.js"></script>
+  <script src="./assets/js/script.js"></script>
+
+  <script>
+    // Load profile from localStorage
+    const profile = JSON.parse(localStorage.getItem('galactic_profile')) || {
+      id: 'user_0',
+      accountType: 'individual',
+      username: '',
+      displayName: 'Guest',
+      email: '',
+      provider: 'email',
+      savedGames: [],
+      tournaments: [],
+      createdAt: new Date().toISOString()
+    };
+
+    // Display profile info
+    document.getElementById('profileDisplayName').textContent = profile.displayName || 'Guest';
+    document.getElementById('profileEmail').textContent = profile.email ? `Email: ${profile.email}` : '';
+
+    // Render saved games
+    const savedGamesGrid = document.getElementById('savedGamesGrid');
+    if (profile.savedGames && profile.savedGames.length > 0) {
+      savedGamesGrid.innerHTML = profile.savedGames.map(game => `
+        <div class="game-card">
+          <a href="${game.url || './assets/games/' + game.id + '.html'}" class="game-link">
+            <img src="${game.image || './assets/images2/default.jpg'}" alt="${game.name}" class="game-img">
+            <span class="game-name">${game.name}</span>
+          </a>
+        </div>
+      `).join('');
+    } else {
+      savedGamesGrid.innerHTML = '<p class="empty-state">No saved games yet.</p>';
+    }
+
+    // Render joined tournaments
+    const joinedTournamentsList = document.getElementById('joinedTournamentsList');
+    if (profile.tournaments && profile.tournaments.length > 0) {
+      joinedTournamentsList.innerHTML = profile.tournaments.map(t => `
+        <div class="tournament-card">
+          <h3 class="tournament-name">${t.name}</h3>
+          <p class="tournament-details">${t.game || 'Unknown game'} • ${t.date || 'No date'}</p>
+        </div>
+      `).join('');
+    } else {
+      joinedTournamentsList.innerHTML = '<p class="empty-state">No tournaments joined yet.</p>';
+    }
+
+    // Render recommended tournaments (use existing tournament data from localStorage)
+    const recommendedGrid = document.getElementById('recommendedTournamentsGrid');
+    const allTournaments = JSON.parse(localStorage.getItem('galactic_tournaments') || '[]');
+    const recommended = allTournaments.filter(t => !profile.tournaments || !profile.tournaments.some(pt => pt.id === t.id));
+    if (recommended && recommended.length > 0) {
+      recommendedGrid.innerHTML = recommended.slice(0, 3).map(t => `
+        <div class="recommended-card">
+          <a href="./tournament.html?t=${t.id}" class="recommended-link">
+            <h3 class="recommended-name">${t.name}</h3>
+            <p class="recommended-game">${t.game || 'Unknown game'}</p>
+            <p class="recommended-time">${t.date || ''}</p>
+          </a>
+        </div>
+      `).join('');
+    } else {
+      recommendedGrid.innerHTML = '<p class="empty-state">No recommendations available.</p>';
+    }
+
+    function logout() {
+      localStorage.removeItem('galactic_profile');
+      window.location.href = 'index.html';
+    }
+  </script>
+</body>
+</html>

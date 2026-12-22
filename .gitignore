@@ -21,6 +21,7 @@ package-lock.json
 # Server
 server/node_modules/
 server/package-lock.json
+server/data/
 
 # Logs
 *.log
