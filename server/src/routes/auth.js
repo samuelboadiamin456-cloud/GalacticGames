@@ -29,28 +29,31 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Password must be at least 8 characters' });
     }
 
-    const existingEmail = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    const existingEmail = await db.get('SELECT id FROM users WHERE email = $1', [email]);
     if (existingEmail) {
       return res.status(409).json({ error: 'Email already registered' });
     }
-    const existingUser = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+    const existingUser = await db.get('SELECT id FROM users WHERE username = $1', [username]);
     if (existingUser) {
       return res.status(409).json({ error: 'Username already taken' });
     }
 
     const passwordHash = bcrypt.hashSync(password, 10);
     const now = new Date().toISOString();
-    const userId = db.prepare(
+    const result = await db.query(
       `INSERT INTO users (email, username, password_hash, display_name, role, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'player', 'active', ?, ?)`
-    ).run(email, username, passwordHash, display_name || username, now, now).lastInsertRowid;
+       VALUES ($1, $2, $3, $4, 'player', 'active', $5, $6)
+       RETURNING id, email, username, display_name, role, status`,
+      [email, username, passwordHash, display_name || username, now, now]
+    );
+    const user = result.rows[0];
 
-    db.prepare(
+    await db.query(
       `INSERT INTO profiles (user_id, country, bio, blood_strike_ign, xnid, player_role, rank, statistics, created_at, updated_at)
-       VALUES (?, NULL, NULL, NULL, NULL, NULL, NULL, '{}', ?, ?)`
-    ).run(userId, now, now);
+       VALUES ($1, NULL, NULL, NULL, NULL, NULL, NULL, '{}', $2, $3)`,
+      [user.id, now, now]
+    );
 
-    const user = db.prepare('SELECT id, email, username, display_name, role, status FROM users WHERE id = ?').get(userId);
     const token = signToken(user);
     setTokenCookie(res, token);
 
@@ -69,9 +72,10 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
-    const user = db.prepare(
-      'SELECT id, email, username, password_hash, display_name, role, status FROM users WHERE email = ?'
-    ).get(email);
+    const user = await db.get(
+      'SELECT id, email, username, password_hash, display_name, role, status FROM users WHERE email = $1',
+      [email]
+    );
 
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
       return res.status(401).json({ error: 'Invalid email or password' });
@@ -99,13 +103,14 @@ router.post('/logout', authenticate, (req, res) => {
   return res.json({ ok: true });
 });
 
-router.get('/me', authenticate, (req, res) => {
-  const user = db.prepare(
+router.get('/me', authenticate, async (req, res) => {
+  const user = await db.get(
     `SELECT u.id, u.email, u.username, u.display_name, u.role, u.status, u.created_at, u.updated_at,
             p.country, p.bio, p.blood_strike_ign, p.xnid, p.player_role, p.rank, p.statistics, p.avatar_url
      FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-     WHERE u.id = ?`
-  ).get(req.user.sub);
+     WHERE u.id = $1`,
+    [req.user.sub]
+  );
 
   if (!user) {
     return res.status(404).json({ error: 'User not found' });
@@ -117,24 +122,22 @@ router.get('/me', authenticate, (req, res) => {
   }
 
   return res.json({
-    user: {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      display_name: user.display_name,
-      role: user.role,
-      status: user.status,
-      created_at: user.created_at,
-      updated_at: user.updated_at,
-      country: user.country,
-      bio: user.bio,
-      blood_strike_ign: user.blood_strike_ign,
-      xnid: user.xnid,
-      player_role: user.player_role,
-      rank: user.rank,
-      statistics,
-      avatar_url: user.avatar_url,
-    },
+    id: Number(user.id),
+    email: user.email,
+    username: user.username,
+    display_name: user.display_name,
+    role: user.role,
+    status: user.status,
+    created_at: user.created_at,
+    updated_at: user.updated_at,
+    country: user.country,
+    bio: user.bio,
+    blood_strike_ign: user.blood_strike_ign,
+    xnid: user.xnid,
+    player_role: user.player_role,
+    rank: user.rank,
+    statistics,
+    avatar_url: user.avatar_url,
   });
 });
 
@@ -143,7 +146,7 @@ router.patch('/me', authenticate, async (req, res) => {
     const { display_name, country, bio, blood_strike_ign, xnid, player_role } = req.body || {};
     const userId = req.user.sub;
 
-    const user = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
+    const user = await db.get('SELECT id FROM users WHERE id = $1', [userId]);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -152,24 +155,25 @@ router.patch('/me', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid player role' });
     }
 
-    db.prepare(
-      `UPDATE profiles SET country = COALESCE(?, country), bio = COALESCE(?, bio),
-        blood_strike_ign = COALESCE(?, blood_strike_ign), xnid = COALESCE(?, xnid),
-        player_role = COALESCE(?, player_role), updated_at = ?
-       WHERE user_id = ?`
-    ).run(country, bio, blood_strike_ign, xnid, player_role, new Date().toISOString(), userId);
+    await db.query(
+      `UPDATE profiles SET country = COALESCE($1, country), bio = COALESCE($2, bio),
+        blood_strike_ign = COALESCE($3, blood_strike_ign), xnid = COALESCE($4, xnid),
+        player_role = COALESCE($5, player_role), updated_at = $6
+       WHERE user_id = $7`,
+      [country, bio, blood_strike_ign, xnid, player_role, new Date().toISOString(), userId]
+    );
 
     if (display_name !== undefined) {
-      db.prepare('UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?')
-        .run(display_name, new Date().toISOString(), userId);
+      await db.query('UPDATE users SET display_name = $1, updated_at = $2 WHERE id = $3', [display_name, new Date().toISOString(), userId]);
     }
 
-    const updated = db.prepare(
+    const updated = await db.get(
       `SELECT u.id, u.email, u.username, u.display_name, u.role, u.status,
               p.country, p.bio, p.blood_strike_ign, p.xnid, p.player_role, p.rank, p.statistics, p.avatar_url
        FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-       WHERE u.id = ?`
-    ).get(userId);
+       WHERE u.id = $1`,
+      [userId]
+    );
 
     let statistics = {};
     if (updated.statistics) {
@@ -177,22 +181,20 @@ router.patch('/me', authenticate, async (req, res) => {
     }
 
     return res.json({
-      user: {
-        id: updated.id,
-        email: updated.email,
-        username: updated.username,
-        display_name: updated.display_name,
-        role: updated.role,
-        status: updated.status,
-        country: updated.country,
-        bio: updated.bio,
-        blood_strike_ign: updated.blood_strike_ign,
-        xnid: updated.xnid,
-        player_role: updated.player_role,
-        rank: updated.rank,
-        statistics,
-        avatar_url: updated.avatar_url,
-      },
+      id: Number(updated.id),
+      email: updated.email,
+      username: updated.username,
+      display_name: updated.display_name,
+      role: updated.role,
+      status: updated.status,
+      country: updated.country,
+      bio: updated.bio,
+      blood_strike_ign: updated.blood_strike_ign,
+      xnid: updated.xnid,
+      player_role: updated.player_role,
+      rank: updated.rank,
+      statistics,
+      avatar_url: updated.avatar_url,
     });
   } catch (err) {
     console.error('profile update error:', err);

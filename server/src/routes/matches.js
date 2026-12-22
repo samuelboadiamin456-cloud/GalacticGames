@@ -12,33 +12,33 @@ router.post('/join', authenticate, async (req, res) => {
 
     // Look up match by finding a tournament participant first
     // Then check if user is a participant in that tournament
-    const match = db.prepare(`
+    const match = await db.get(`
       SELECT m.id, m.tournament_id
       FROM matches m
       JOIN tournament_participants tp ON m.tournament_id = tp.tournament_id
-      WHERE tp.user_id = ? AND m.status IN ('scheduled', 'live', 'verified')
-    `).get(userId);
+      WHERE tp.user_id = $1 AND m.status IN ('scheduled', 'live', 'verified')
+    `, [userId]);
 
     if (!match) {
       return res.status(404).json({ error: 'No active match found for your tournament participation' });
     }
 
     // Check if user is registered in the tournament
-    const participant = db.prepare(`
+    const participant = await db.get(`
       SELECT status FROM tournament_participants
-      WHERE tournament_id = ? AND user_id = ?
-    `).get(match.tournament_id, userId);
+      WHERE tournament_id = $1 AND user_id = $2
+    `, [match.tournament_id, userId]);
 
     if (!participant) {
       return res.status(403).json({ error: 'Not registered in this tournament' });
     }
 
     // Return room credentials only to tournament participants
-    const room = db.prepare(`
+    const room = await db.get(`
       SELECT room_id, room_password, instructions
       FROM match_rooms
-      WHERE match_id = ?
-    `).get(match.id);
+      WHERE match_id = $1
+    `, [match.id]);
 
     if (!room) {
       return res.status(404).json({ error: 'Room credentials not found for this match' });

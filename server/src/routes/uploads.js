@@ -52,17 +52,17 @@ router.post('/', authenticate, upload.single('evidence'), async (req, res) => {
     const crypto = require('crypto');
     const sha256 = crypto.createHash('sha256').update(require('fs').readFileSync(req.file.path)).digest('hex');
 
-    const result = db.prepare(`
+    const result = await db.query(`
       INSERT INTO evidence (result_id, match_id, uploaded_by_user_id, original_name, stored_name, mime_type, size_bytes, sha256, created_at)
-      VALUES (NULL, NULL, ?, ?, ?, ?, ?, ?, ?)
-    `).run(userId, original_name, stored_name, mime_type, size_bytes, sha256, new Date().toISOString());
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id
+    `, [null, null, userId, original_name, stored_name, mime_type, size_bytes, sha256, new Date().toISOString()]);
 
     // Move to final location and clean up temp
     const finalPath = path.join(uploadDir, stored_name);
     require('fs').renameSync(req.file.path, finalPath);
 
     return res.json({
-      id: result.lastInsertRowid,
+      id: Number(result.rows[0].id),
       stored_name,
       mime_type,
       size_bytes,

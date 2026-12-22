@@ -10,7 +10,7 @@ const isoNow = () => new Date().toISOString();
 // GET /api/tournaments - list all tournaments
 router.get('/', authenticate, async (req, res) => {
   try {
-    const tournaments = db.prepare(`
+    const tournaments = await db.all(`
       SELECT t.id,
              t.slug,
              t.name,
@@ -38,7 +38,7 @@ router.get('/', authenticate, async (req, res) => {
       FROM tournaments t
       JOIN users u ON t.organizer_user_id = u.id
       ORDER BY t.created_at DESC
-    `).all();
+    `);
     return res.json(tournaments);
   } catch (err) {
     console.error('tournaments list error:', err);
@@ -49,7 +49,7 @@ router.get('/', authenticate, async (req, res) => {
 // GET /api/tournaments/:id - get tournament details
 router.get('/:id', authenticate, async (req, res) => {
   try {
-    const tournament = db.prepare(`
+    const tournament = await db.get(`
       SELECT t.id,
              t.slug,
              t.name,
@@ -77,18 +77,18 @@ router.get('/:id', authenticate, async (req, res) => {
              (SELECT COUNT(*) FROM tournament_participants tp WHERE tp.tournament_id = t.id AND tp.status = 'registered') AS registeredCount
       FROM tournaments t
       JOIN users u ON t.organizer_user_id = u.id
-      WHERE t.id = ?
-    `).get(req.params.id);
+      WHERE t.id = $1
+    `, Number(req.params.id));
 
     if (!tournament) {
       return res.status(404).json({ error: 'Tournament not found' });
     }
 
     const userId = req.user.sub;
-    const participant = db.prepare(`
+    const participant = await db.get(`
       SELECT status FROM tournament_participants
-      WHERE tournament_id = ? AND user_id = ?
-    `).get(tournament.id, userId);
+      WHERE tournament_id = $1 AND user_id = $2
+    `, tournament.id, userId);
 
     return res.json({
       ...tournament,
@@ -114,19 +114,21 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
       return res.status(400).json({ error: 'Missing required tournament fields' });
     }
 
-    const game = db.prepare(`SELECT id FROM games WHERE slug = 'blood-strike'`).get();
+    const game = await db.get(`SELECT id FROM games WHERE slug = 'blood-strike'`);
     console.error('TOURNAMENT CREATE: game', game);
     if (!game) {
       return res.status(400).json({ error: 'Invalid game' });
     }
 
-    const tid = db.prepare(
-      `INSERT INTO tournaments
+    const now = isoNow();
+    const tid = await db.query(`
+      INSERT INTO tournaments
         (game_id, slug, name, description, type, format, max_participants, max_teams,
          registration_deadline, start_at, end_at, prize, rules, map_name, mode_name,
          scoring_config, rounds_count, status, visibility, organizer_user_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+      RETURNING id
+    `, [
       game.id,
       `${name.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`,
       name,
@@ -135,9 +137,9 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
       format,
       maxParticipants,
       maxTeams || 0,
-      registrationDeadline || isoNow(),
-      startAt || isoNow(),
-      endAt || isoNow(),
+      registrationDeadline || now,
+      startAt || now,
+      endAt || now,
       prize || '',
       rules || '',
       mapName || null,
@@ -147,19 +149,19 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
       'draft',
       'public',
       req.user.sub,
-      isoNow(),
-      isoNow(),
-    ).lastInsertRowid;
+      now,
+      now,
+    ]);
 
     console.error('TOURNAMENT CREATE: inserted', tid);
 
     // Add organizer as first participant
-    db.prepare(
-      `INSERT INTO tournament_participants (tournament_id, user_id, status, joined_at, seeded_position)
-       VALUES (?, ?, 'registered', ?, 1)`
-    ).run(tid, req.user.sub, isoNow());
+    await db.query(`
+      INSERT INTO tournament_participants (tournament_id, user_id, status, joined_at, seeded_position)
+      VALUES ($1, $2, 'registered', $3, 1)
+    `, [tid.rows[0].id, req.user.sub, now]);
 
-    return res.status(201).json({ tournamentId: tid });
+    return res.status(201).json({ tournamentId: tid.rows[0].id });
   } catch (err) {
     console.error('tournament create error:', err);
     return res.status(500).json({ error: 'Failed to create tournament' });
@@ -169,19 +171,19 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
 // POST /api/tournaments/:id/join - join tournament (player)
 router.post('/:id/join', authenticate, async (req, res) => {
   try {
-    const tournamentIdParam = req.params.id;
+    const tournamentIdParam = Number(req.params.id);
     const userId = req.user.sub;
 
-    const existing = db.prepare(`
+    const existing = await db.get(`
       SELECT status FROM tournament_participants
-      WHERE tournament_id = ? AND user_id = ?
-    `).get(tournamentIdParam, userId);
+      WHERE tournament_id = $1 AND user_id = $2
+    `, tournamentIdParam, userId);
 
     if (existing) {
       return res.status(409).json({ error: 'Already joined this tournament' });
     }
 
-    const tournament = db.prepare(`SELECT * FROM tournaments WHERE id = ?`).get(tournamentIdParam);
+    const tournament = await db.get(`SELECT * FROM tournaments WHERE id = $1`, tournamentIdParam);
 
     if (!tournament) {
       return res.status(404).json({ error: 'Tournament not found' });
@@ -192,10 +194,10 @@ router.post('/:id/join', authenticate, async (req, res) => {
       return res.status(409).json({ error: 'Registration period has ended' });
     }
 
-    db.prepare(`
+    await db.query(`
       INSERT INTO tournament_participants (tournament_id, user_id, status, joined_at)
-      VALUES (?, ?, 'registered', ?)
-    `).run(tournamentIdParam, userId, isoNow());
+      VALUES ($1, $2, 'registered', $3)
+    `, [tournamentIdParam, userId, isoNow()]);
 
     return res.status(201).json({ message: 'Joined tournament successfully' });
   } catch (err) {
@@ -207,13 +209,13 @@ router.post('/:id/join', authenticate, async (req, res) => {
 // GET /api/tournaments/:id/participants - list participants (admin only)
 router.get('/:id/participants', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const participants = db.prepare(`
+    const participants = await db.all(`
       SELECT u.display_name, u.username, tp.status, tp.joined_at
       FROM tournament_participants tp
       JOIN users u ON tp.user_id = u.id
-      WHERE tp.tournament_id = ?
+      WHERE tp.tournament_id = $1
       ORDER BY tp.joined_at DESC
-    `).all(req.params.id);
+    `, Number(req.params.id));
 
     return res.json(participants);
   } catch (err) {
@@ -225,31 +227,31 @@ router.get('/:id/participants', authenticate, requireRole('admin'), async (req, 
 // POST /api/tournaments/:id/matches - create matches (admin only)
 router.post('/:id/matches', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const tournamentIdParam = req.params.id;
+    const tournamentIdParam = Number(req.params.id);
     const { playerAUserId, playerBUserId, roundNumber, matchNumber, scheduledAt } = req.body;
 
     if (!playerAUserId || !playerBUserId || !roundNumber || !matchNumber) {
       return res.status(400).json({ error: 'Missing required match fields' });
     }
 
-    const tournament = db.prepare(`SELECT * FROM tournaments WHERE id = ?`).get(tournamentIdParam);
+    const tournament = await db.get(`SELECT * FROM tournaments WHERE id = $1`, tournamentIdParam);
     if (!tournament) {
       return res.status(404).json({ error: 'Tournament not found' });
     }
 
-    const round = db.prepare(`SELECT * FROM rounds WHERE tournament_id = ? AND round_number = ?`).get(tournamentIdParam, roundNumber);
+    const round = await db.get(`SELECT * FROM rounds WHERE tournament_id = $1 AND round_number = $2`, tournamentIdParam, roundNumber);
     if (!round) {
       return res.status(404).json({ error: 'Round not found' });
     }
 
-    const playerAExists = db.prepare(`
+    const playerAExists = await db.get(`
       SELECT 1 FROM tournament_participants
-      WHERE tournament_id = ? AND user_id = ?
-    `).get(tournamentIdParam, playerAUserId);
-    const playerBExists = db.prepare(`
+      WHERE tournament_id = $1 AND user_id = $2
+    `, tournamentIdParam, playerAUserId);
+    const playerBExists = await db.get(`
       SELECT 1 FROM tournament_participants
-      WHERE tournament_id = ? AND user_id = ?
-    `).get(tournamentIdParam, playerBUserId);
+      WHERE tournament_id = $1 AND user_id = $2
+    `, tournamentIdParam, playerBUserId);
 
     if (!playerAExists) {
       return res.status(404).json({ error: 'Player A not registered' });
@@ -259,12 +261,13 @@ router.post('/:id/matches', authenticate, requireRole('admin'), async (req, res)
     }
 
     const now = isoNow();
-    const matchId = db.prepare(`
+    const matchIdResult = await db.query(`
       INSERT INTO matches (tournament_id, round_id, round_number, match_number, player_a_user_id, player_b_user_id,
                            status, scheduled_at, winner_type, winner_user_id, score_a, score_b, instructions,
                            verified_by_user_id, verified_at, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?)
-    `).run(
+      VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', $7, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $8, $9)
+      RETURNING id
+    `, [
       tournamentIdParam,
       round.id,
       roundNumber,
@@ -274,19 +277,19 @@ router.post('/:id/matches', authenticate, requireRole('admin'), async (req, res)
       scheduledAt ? new Date(scheduledAt).toISOString() : now,
       now,
       now,
-    ).lastInsertRowid;
+    ]);
 
-    db.prepare(`
+    await db.query(`
       INSERT INTO match_participants (match_id, user_id, team_id, side, status)
-      VALUES (?, ?, NULL, 'a', 'pending')
-    `).run(matchId, playerAUserId);
+      VALUES ($1, $2, NULL, 'a', 'pending')
+    `, [matchIdResult.rows[0].id, playerAUserId]);
 
-    db.prepare(`
+    await db.query(`
       INSERT INTO match_participants (match_id, user_id, team_id, side, status)
-      VALUES (?, ?, NULL, 'b', 'pending')
-    `).run(matchId, playerBUserId);
+      VALUES ($1, $2, NULL, 'b', 'pending')
+    `, [matchIdResult.rows[0].id, playerBUserId]);
 
-    return res.status(201).json({ matchId });
+    return res.status(201).json({ matchId: matchIdResult.rows[0].id });
   } catch (err) {
     console.error('tournament matches create error:', err);
     return res.status(500).json({ error: 'Failed to create match' });
@@ -296,19 +299,19 @@ router.post('/:id/matches', authenticate, requireRole('admin'), async (req, res)
 // GET /api/tournaments/:id/matches - list matches (participants only)
 router.get('/:id/matches', authenticate, async (req, res) => {
   try {
-    const tournamentIdParam = req.params.id;
+    const tournamentIdParam = Number(req.params.id);
     const userId = req.user.sub;
 
-    const participant = db.prepare(`
+    const participant = await db.get(`
       SELECT status FROM tournament_participants
-      WHERE tournament_id = ? AND user_id = ?
-    `).get(tournamentIdParam, userId);
+      WHERE tournament_id = $1 AND user_id = $2
+    `, tournamentIdParam, userId);
 
     if (!participant) {
       return res.status(403).json({ error: 'Not registered in this tournament' });
     }
 
-    const matches = db.prepare(`
+    const matches = await db.all(`
       SELECT m.id,
              m.tournament_id,
              m.round_id,
@@ -328,9 +331,9 @@ router.get('/:id/matches', authenticate, async (req, res) => {
       FROM matches m
       JOIN users paA ON m.player_a_user_id = paA.id
       JOIN users paB ON m.player_b_user_id = paB.id
-      WHERE m.tournament_id = ?
+      WHERE m.tournament_id = $1
       ORDER BY m.round_number, m.match_number
-    `).all(tournamentIdParam);
+    `, tournamentIdParam);
 
     return res.json(matches);
   } catch (err) {
@@ -342,19 +345,19 @@ router.get('/:id/matches', authenticate, async (req, res) => {
 // POST /api/tournaments/:id/matches/:matchId/results - submit match results (admin only)
 router.post('/:id/matches/:matchId/results', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const matchId = req.params.matchId;
+    const matchId = Number(req.params.matchId);
     const { placement, kills, deaths, scoreA, scoreB, notes } = req.body;
 
     if (!placement || !kills || !deaths || scoreA === undefined || scoreB === undefined) {
       return res.status(400).json({ error: 'Missing required result fields' });
     }
 
-    const match = db.prepare(`
+    const match = await db.get(`
       SELECT m.*, t.game_id
       FROM matches m
       JOIN tournaments t ON m.tournament_id = t.id
-      WHERE m.id = ?
-    `).get(matchId);
+      WHERE m.id = $1
+    `, matchId);
     if (!match) {
       return res.status(404).json({ error: 'Match not found' });
     }
@@ -365,16 +368,16 @@ router.post('/:id/matches/:matchId/results', authenticate, requireRole('admin'),
 
     const now = isoNow();
 
-    const participantA = db.prepare(`SELECT id FROM match_participants WHERE match_id = ? AND side = 'a'`).get(matchId);
+    const participantA = await db.get(`SELECT id FROM match_participants WHERE match_id = $1 AND side = 'a'`, matchId);
     if (!participantA) {
       return res.status(404).json({ error: 'Participant A not found' });
     }
 
-    db.prepare(`
+    await db.query(`
       INSERT INTO results (match_id, match_participant_id, placement, kills, deaths, score, is_winner, notes,
                            status, submitted_by_user_id, submitted_at, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verified', ?, ?, ?, ?)
-    `).run(
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'verified', $9, $10, $11, $12)
+    `, [
       matchId,
       participantA.id,
       placement,
@@ -387,15 +390,15 @@ router.post('/:id/matches/:matchId/results', authenticate, requireRole('admin'),
       now,
       now,
       now,
-    );
+    ]);
 
-    const participantB = db.prepare(`SELECT id FROM match_participants WHERE match_id = ? AND side = 'b'`).get(matchId);
+    const participantB = await db.get(`SELECT id FROM match_participants WHERE match_id = $1 AND side = 'b'`, matchId);
     if (participantB) {
-      db.prepare(`
+      await db.query(`
         INSERT INTO results (match_id, match_participant_id, placement, kills, deaths, score, is_winner, notes,
                              status, submitted_by_user_id, submitted_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verified', ?, ?, ?, ?)
-      `).run(
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'verified', $9, $10, $11, $12)
+      `, [
         matchId,
         participantB.id,
         placement,
@@ -408,15 +411,15 @@ router.post('/:id/matches/:matchId/results', authenticate, requireRole('admin'),
         now,
         now,
         now,
-      );
+      ]);
     }
 
     if (scoreA > scoreB) {
-      db.prepare(`
+      await db.query(`
         UPDATE matches
-        SET status = 'verified', winner_type = 'player', winner_user_id = ?, updated_at = ?
-        WHERE id = ?
-      `).run(match.player_a_user_id, now, matchId);
+        SET status = 'verified', winner_type = 'player', winner_user_id = $1, updated_at = $2
+        WHERE id = $3
+      `, [match.player_a_user_id, now, matchId]);
     }
 
     computeLeaderboards(match.game_id);

@@ -13,15 +13,15 @@ function canManageTeam(team, userId) {
 // GET /api/teams - list all teams
 router.get('/', authenticate, async (req, res) => {
   try {
-    const teams = db.prepare(`
-      SELECT t.id, t.slug, t.name, t.tag, t.logo_url AS logoUrl, t.description, t.region,
-             t.created_at AS createdAt, t.updated_at AS updatedAt,
-             u.display_name AS ownerName,
-             (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id) AS memberCount
+    const teams = await db.all(`
+      SELECT t.id, t.slug, t.name, t.tag, t.logo_url AS "logoUrl", t.description, t.region,
+             t.created_at AS "createdAt", t.updated_at AS "updatedAt",
+             u.display_name AS "ownerName",
+             (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id) AS "memberCount"
       FROM teams t
       JOIN users u ON t.owner_user_id = u.id
       ORDER BY t.created_at DESC
-    `).all();
+    `);
     return res.json(teams);
   } catch (err) {
     console.error('teams list error:', err);
@@ -32,27 +32,27 @@ router.get('/', authenticate, async (req, res) => {
 // GET /api/teams/:id - get team details with members
 router.get('/:id', authenticate, async (req, res) => {
   try {
-    const team = db.prepare(`
-      SELECT t.id, t.slug, t.name, t.tag, t.logo_url AS logoUrl, t.description, t.region,
-             t.created_at AS createdAt, t.updated_at AS updatedAt,
-             t.owner_user_id AS ownerUserId,
-             u.display_name AS ownerName
+    const team = await db.get(`
+      SELECT t.id, t.slug, t.name, t.tag, t.logo_url AS "logoUrl", t.description, t.region,
+             t.created_at AS "createdAt", t.updated_at AS "updatedAt",
+             t.owner_user_id AS "ownerUserId",
+             u.display_name AS "ownerName"
       FROM teams t
       JOIN users u ON t.owner_user_id = u.id
-      WHERE t.id = ?
-    `).get(req.params.id);
+      WHERE t.id = $1
+    `, req.params.id);
 
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
     }
 
-    const members = db.prepare(`
-      SELECT u.id, u.username, u.display_name AS displayName, tm.role, tm.joined_at AS joinedAt
+    const members = await db.all(`
+      SELECT u.id, u.username, u.display_name AS "displayName", tm.role, tm.joined_at AS "joinedAt"
       FROM team_members tm
       JOIN users u ON tm.user_id = u.id
-      WHERE tm.team_id = ?
+      WHERE tm.team_id = $1
       ORDER BY CASE tm.role WHEN 'owner' THEN 1 WHEN 'manager' THEN 2 WHEN 'captain' THEN 3 ELSE 4 END, tm.joined_at
-    `).all(req.params.id);
+    `, req.params.id);
 
     return res.json({ ...team, members });
   } catch (err) {
@@ -72,9 +72,10 @@ router.post('/', authenticate, async (req, res) => {
 
     const userId = req.user.sub;
 
-    const existingMember = db.prepare(
-      `SELECT 1 FROM team_members WHERE user_id = ?`
-    ).get(userId);
+    const existingMember = await db.get(
+      `SELECT 1 FROM team_members WHERE user_id = $1`,
+      userId
+    );
     if (existingMember) {
       return res.status(409).json({ error: 'You are already a member of a team' });
     }
@@ -82,17 +83,18 @@ router.post('/', authenticate, async (req, res) => {
     const slug = `${name.toLowerCase().replace(/\s+/g, '-')}-${Date.now().toString(36)}`;
     const now = isoNow();
 
-    const teamId = db.prepare(`
+    const result = await db.get(`
       INSERT INTO teams (name, slug, tag, description, region, logo_url, owner_user_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      name, slug, tag, description || '', region || null, logoUrl || null, userId, now, now
-    ).lastInsertRowid;
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      RETURNING id
+    `, name, slug, tag, description || '', region || null, logoUrl || null, userId, now, now);
 
-    db.prepare(`
+    const teamId = Number(result.id);
+
+    await db.query(`
       INSERT INTO team_members (team_id, user_id, role, joined_at)
-      VALUES (?, ?, 'owner', ?)
-    `).run(teamId, userId, now);
+      VALUES ($1, $2, 'owner', $3)
+    `, [teamId, userId, now]);
 
     return res.status(201).json({ teamId, slug });
   } catch (err) {
@@ -112,33 +114,36 @@ router.post('/:id/invite', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'userId is required' });
     }
 
-    const team = db.prepare(`SELECT owner_user_id FROM teams WHERE id = ?`).get(teamId);
+    const team = await db.get(`SELECT owner_user_id FROM teams WHERE id = $1`, teamId);
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
     }
 
-    const actorMember = db.prepare(
-      `SELECT role FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(teamId, actorId);
+    const actorMember = await db.get(
+      `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      teamId, actorId
+    );
     if (!actorMember || !['owner', 'manager'].includes(actorMember.role)) {
       return res.status(403).json({ error: 'Only owners and managers can invite members' });
     }
 
-    const target = db.prepare(`SELECT id FROM users WHERE id = ?`).get(userId);
+    const target = await db.get(`SELECT id FROM users WHERE id = $1`, userId);
     if (!target) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const alreadyMember = db.prepare(
-      `SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(teamId, userId);
+    const alreadyMember = await db.get(
+      `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      teamId, userId
+    );
     if (alreadyMember) {
       return res.status(409).json({ error: 'User is already a team member' });
     }
 
-    const existingInvite = db.prepare(
-      `SELECT id FROM invitations WHERE team_id = ? AND user_id = ? AND status = 'pending'`
-    ).get(teamId, userId);
+    const existingInvite = await db.get(
+      `SELECT id FROM invitations WHERE team_id = $1 AND user_id = $2 AND status = 'pending'`,
+      teamId, userId
+    );
     if (existingInvite) {
       return res.status(409).json({ error: 'Invitation already pending' });
     }
@@ -146,10 +151,10 @@ router.post('/:id/invite', authenticate, async (req, res) => {
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     const token = require('crypto').randomBytes(24).toString('hex');
 
-    db.prepare(`
+    await db.query(`
       INSERT INTO invitations (team_id, user_id, token, status, expires_at, created_at)
-      VALUES (?, ?, 'pending', ?, ?, ?)
-    `).run(teamId, userId, token, expiresAt, isoNow());
+      VALUES ($1, $2, 'pending', $3, $4, $5)
+    `, [teamId, userId, token, expiresAt, isoNow()]);
 
     return res.status(201).json({ message: 'Invitation sent' });
   } catch (err) {
@@ -164,9 +169,10 @@ router.post('/invite/:token', authenticate, async (req, res) => {
     const token = req.params.token;
     const userId = req.user.sub;
 
-    const invitation = db.prepare(
-      `SELECT * FROM invitations WHERE token = ? AND status = 'pending'`
-    ).get(token);
+    const invitation = await db.get(
+      `SELECT * FROM invitations WHERE token = $1 AND status = 'pending'`,
+      token
+    );
 
     if (!invitation) {
       return res.status(404).json({ error: 'Invitation not found or already used' });
@@ -177,30 +183,32 @@ router.post('/invite/:token', authenticate, async (req, res) => {
     }
 
     if (new Date() > new Date(invitation.expires_at)) {
-      db.prepare(`UPDATE invitations SET status = 'expired' WHERE id = ?`).run(invitation.id);
+      await db.query(`UPDATE invitations SET status = 'expired' WHERE id = $1`, [invitation.id]);
       return res.status(409).json({ error: 'Invitation has expired' });
     }
 
-    const alreadyMember = db.prepare(
-      `SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(invitation.team_id, userId);
+    const alreadyMember = await db.get(
+      `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      invitation.team_id, userId
+    );
     if (alreadyMember) {
       return res.status(409).json({ error: 'You are already a member of this team' });
     }
 
-    const existingMember = db.prepare(
-      `SELECT 1 FROM team_members WHERE user_id = ?`
-    ).get(userId);
+    const existingMember = await db.get(
+      `SELECT 1 FROM team_members WHERE user_id = $1`,
+      userId
+    );
     if (existingMember) {
       return res.status(409).json({ error: 'You are already a member of a team' });
     }
 
-    db.transaction(() => {
-      db.prepare(`INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)`)
-        .run(invitation.team_id, userId, isoNow());
-      db.prepare(`UPDATE invitations SET status = 'accepted', responded_at = ? WHERE id = ?`)
-        .run(isoNow(), invitation.id);
-    })();
+    await db.transaction(async (tx) => {
+      await tx.query(`INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES ($1, $2, 'member', $3)`,
+        [invitation.team_id, userId, isoNow()]);
+      await tx.query(`UPDATE invitations SET status = 'accepted', responded_at = $1 WHERE id = $2`,
+        [isoNow(), invitation.id]);
+    });
 
     return res.json({ message: 'Invitation accepted', teamId: invitation.team_id });
   } catch (err) {
@@ -215,38 +223,41 @@ router.post('/:id/join', authenticate, async (req, res) => {
     const teamId = req.params.id;
     const userId = req.user.sub;
 
-    const team = db.prepare(`SELECT id FROM teams WHERE id = ?`).get(teamId);
+    const team = await db.get(`SELECT id FROM teams WHERE id = $1`, teamId);
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
     }
 
-    const alreadyMember = db.prepare(
-      `SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(teamId, userId);
+    const alreadyMember = await db.get(
+      `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      teamId, userId
+    );
     if (alreadyMember) {
       return res.status(409).json({ error: 'Already a member of this team' });
     }
 
-    const existingMember = db.prepare(
-      `SELECT 1 FROM team_members WHERE user_id = ?`
-    ).get(userId);
+    const existingMember = await db.get(
+      `SELECT 1 FROM team_members WHERE user_id = $1`,
+      userId
+    );
     if (existingMember) {
       return res.status(409).json({ error: 'You are already a member of a team' });
     }
 
-    const invitation = db.prepare(
-      `SELECT id FROM invitations WHERE team_id = ? AND user_id = ? AND status = 'pending'`
-    ).get(teamId, userId);
+    const invitation = await db.get(
+      `SELECT id FROM invitations WHERE team_id = $1 AND user_id = $2 AND status = 'pending'`,
+      teamId, userId
+    );
     if (!invitation) {
       return res.status(403).json({ error: 'No pending invitation for this team' });
     }
 
-    db.transaction(() => {
-      db.prepare(`INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)`)
-        .run(teamId, userId, isoNow());
-      db.prepare(`UPDATE invitations SET status = 'accepted', responded_at = ? WHERE id = ?`)
-        .run(isoNow(), invitation.id);
-    })();
+    await db.transaction(async (tx) => {
+      await tx.query(`INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES ($1, $2, 'member', $3)`,
+        [teamId, userId, isoNow()]);
+      await tx.query(`UPDATE invitations SET status = 'accepted', responded_at = $1 WHERE id = $2`,
+        [isoNow(), invitation.id]);
+    });
 
     return res.json({ message: 'Joined team successfully' });
   } catch (err) {
@@ -261,9 +272,10 @@ router.post('/:id/leave', authenticate, async (req, res) => {
     const teamId = req.params.id;
     const userId = req.user.sub;
 
-    const member = db.prepare(
-      `SELECT role FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(teamId, userId);
+    const member = await db.get(
+      `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      teamId, userId
+    );
     if (!member) {
       return res.status(404).json({ error: 'Not a member of this team' });
     }
@@ -272,7 +284,7 @@ router.post('/:id/leave', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Team owner cannot leave. Transfer ownership or delete the team first.' });
     }
 
-    db.prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ?`).run(teamId, userId);
+    await db.query(`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`, [teamId, userId]);
 
     return res.json({ message: 'Left team successfully' });
   } catch (err) {
@@ -287,7 +299,7 @@ router.delete('/:id', authenticate, async (req, res) => {
     const teamId = req.params.id;
     const userId = req.user.sub;
 
-    const team = db.prepare(`SELECT owner_user_id FROM teams WHERE id = ?`).get(teamId);
+    const team = await db.get(`SELECT owner_user_id FROM teams WHERE id = $1`, teamId);
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
     }
@@ -296,7 +308,7 @@ router.delete('/:id', authenticate, async (req, res) => {
       return res.status(403).json({ error: 'Only the team owner can delete the team' });
     }
 
-    db.prepare(`DELETE FROM teams WHERE id = ?`).run(teamId);
+    await db.exec(`DELETE FROM teams WHERE id = $1`, teamId);
 
     return res.json({ message: 'Team deleted successfully' });
   } catch (err) {
@@ -317,7 +329,7 @@ router.put('/:id/members/:userId/role', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid role' });
     }
 
-    const team = db.prepare(`SELECT owner_user_id FROM teams WHERE id = ?`).get(teamId);
+    const team = await db.get(`SELECT owner_user_id FROM teams WHERE id = $1`, teamId);
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
     }
@@ -326,9 +338,10 @@ router.put('/:id/members/:userId/role', authenticate, async (req, res) => {
       return res.status(403).json({ error: 'Only the team owner can change roles' });
     }
 
-    const member = db.prepare(
-      `SELECT role FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(teamId, targetUserId);
+    const member = await db.get(
+      `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      teamId, targetUserId
+    );
     if (!member) {
       return res.status(404).json({ error: 'User is not a member of this team' });
     }
@@ -337,7 +350,7 @@ router.put('/:id/members/:userId/role', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Cannot change the owner role' });
     }
 
-    db.prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ?`).run(role, teamId, targetUserId);
+    await db.exec(`UPDATE team_members SET role = $1 WHERE team_id = $2 AND user_id = $3`, role, teamId, targetUserId);
 
     return res.json({ message: 'Role updated successfully' });
   } catch (err) {
@@ -353,35 +366,38 @@ router.delete('/:id/members/:userId', authenticate, async (req, res) => {
     const targetUserId = Number(req.params.userId);
     const actorId = req.user.sub;
 
-    const team = db.prepare(`SELECT owner_user_id FROM teams WHERE id = ?`).get(teamId);
+    const team = await db.get(`SELECT owner_user_id FROM teams WHERE id = $1`, teamId);
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
     }
 
-    const actorMember = db.prepare(
-      `SELECT role FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(teamId, actorId);
+    const actorMember = await db.get(
+      `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      teamId, actorId
+    );
     if (!actorMember || !['owner', 'manager'].includes(actorMember.role)) {
       return res.status(403).json({ error: 'Only owners and managers can remove members' });
     }
 
     if (actorMember.role === 'manager') {
-      const target = db.prepare(
-        `SELECT role FROM team_members WHERE team_id = ? AND user_id = ?`
-      ).get(teamId, targetUserId);
+      const target = await db.get(
+        `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`,
+        teamId, targetUserId
+      );
       if (target && target.role === 'owner') {
         return res.status(403).json({ error: 'Managers cannot remove the owner' });
       }
     }
 
-    const targetMember = db.prepare(
-      `SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?`
-    ).get(teamId, targetUserId);
+    const targetMember = await db.get(
+      `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
+      teamId, targetUserId
+    );
     if (!targetMember) {
       return res.status(404).json({ error: 'User is not a member of this team' });
     }
 
-    db.prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ?`).run(teamId, targetUserId);
+    await db.exec(`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`, teamId, targetUserId);
 
     return res.json({ message: 'Member removed successfully' });
   } catch (err) {

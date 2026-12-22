@@ -2,12 +2,10 @@ const SERVER_ROOT = 'C:/Users/Samuel Boadi/Desktop/Gaming-website-main';
 const { db, migrate } = require(`${SERVER_ROOT}/server/src/db/db`);
 const { seed } = require(`${SERVER_ROOT}/server/src/db/seed`);
 
-process.env.DB_FILE = '/tmp/galactic.sqlite';
-
 (async () => {
   await migrate();
   await seed();
-  const count = (sql) => db.prepare(sql).get().cnt;
+  const count = async (sql) => (await db.get(`SELECT COUNT(*) as cnt FROM (${sql}) t`))?.cnt ?? 0;
   console.log('users:', count(`SELECT COUNT(*) as cnt FROM users`));
   console.log('profiles:', count(`SELECT COUNT(*) as cnt FROM profiles`));
   console.log('games:', count(`SELECT COUNT(*) as cnt FROM games`));

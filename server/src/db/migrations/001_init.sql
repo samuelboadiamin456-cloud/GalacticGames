@@ -1,7 +1,7 @@
-PRAGMA foreign_keys = ON;
+-- schema_migrations table is created by migration runner before applying migrations
 
-CREATE TABLE users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
@@ -14,8 +14,8 @@ CREATE TABLE users (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE profiles (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS profiles (
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
   avatar_url TEXT,
   country TEXT,
@@ -29,8 +29,8 @@ CREATE TABLE profiles (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE games (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS games (
+  id SERIAL PRIMARY KEY,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
@@ -41,16 +41,16 @@ CREATE TABLE games (
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE game_modes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS game_modes (
+  id SERIAL PRIMARY KEY,
   game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   slug TEXT NOT NULL,
   UNIQUE (game_id, slug)
 );
 
-CREATE TABLE teams (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS teams (
+  id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   tag TEXT NOT NULL,
@@ -62,8 +62,8 @@ CREATE TABLE teams (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE team_members (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS team_members (
+  id SERIAL PRIMARY KEY,
   team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'manager', 'captain', 'member')),
@@ -71,8 +71,8 @@ CREATE TABLE team_members (
   UNIQUE (team_id, user_id)
 );
 
-CREATE TABLE invitations (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS invitations (
+  id SERIAL PRIMARY KEY,
   team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token TEXT NOT NULL UNIQUE,
@@ -83,8 +83,8 @@ CREATE TABLE invitations (
   UNIQUE (team_id, user_id)
 );
 
-CREATE TABLE tournaments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS tournaments (
+  id SERIAL PRIMARY KEY,
   game_id INTEGER NOT NULL REFERENCES games(id),
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
@@ -113,16 +113,16 @@ CREATE TABLE tournaments (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE announcements (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS announcements (
+  id SERIAL PRIMARY KEY,
   tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
   author_user_id INTEGER NOT NULL REFERENCES users(id),
   body TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE tournament_participants (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS tournament_participants (
+  id SERIAL PRIMARY KEY,
   tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
@@ -132,8 +132,8 @@ CREATE TABLE tournament_participants (
   UNIQUE (tournament_id, user_id)
 );
 
-CREATE TABLE rounds (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS rounds (
+  id SERIAL PRIMARY KEY,
   tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
   round_number INTEGER NOT NULL,
   name TEXT NOT NULL,
@@ -142,8 +142,8 @@ CREATE TABLE rounds (
   UNIQUE (tournament_id, round_number)
 );
 
-CREATE TABLE matches (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS matches (
+  id SERIAL PRIMARY KEY,
   tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
   round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
   round_number INTEGER NOT NULL,
@@ -167,7 +167,7 @@ CREATE TABLE matches (
   UNIQUE (round_id, match_number)
 );
 
-CREATE TABLE match_rooms (
+CREATE TABLE IF NOT EXISTS match_rooms (
   match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
   room_id TEXT NOT NULL,
   room_password TEXT NOT NULL,
@@ -176,8 +176,8 @@ CREATE TABLE match_rooms (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE match_participants (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS match_participants (
+  id SERIAL PRIMARY KEY,
   match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
@@ -186,8 +186,8 @@ CREATE TABLE match_participants (
   UNIQUE (match_id, user_id)
 );
 
-CREATE TABLE results (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS results (
+  id SERIAL PRIMARY KEY,
   match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   match_participant_id INTEGER NOT NULL REFERENCES match_participants(id) ON DELETE CASCADE,
   placement INTEGER,
@@ -204,9 +204,9 @@ CREATE TABLE results (
   UNIQUE (match_participant_id)
 );
 
-CREATE TABLE evidence (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  result_id INTEGER NOT NULL REFERENCES results(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS evidence (
+  id SERIAL PRIMARY KEY,
+  result_id INTEGER REFERENCES results(id) ON DELETE CASCADE,
   match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   uploaded_by_user_id INTEGER NOT NULL REFERENCES users(id),
   original_name TEXT NOT NULL,
@@ -217,8 +217,8 @@ CREATE TABLE evidence (
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE disputes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS disputes (
+  id SERIAL PRIMARY KEY,
   match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   result_id INTEGER REFERENCES results(id) ON DELETE CASCADE,
   raised_by_user_id INTEGER NOT NULL REFERENCES users(id),
@@ -230,8 +230,8 @@ CREATE TABLE disputes (
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE dispute_actions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS dispute_actions (
+  id SERIAL PRIMARY KEY,
   dispute_id INTEGER NOT NULL REFERENCES disputes(id) ON DELETE CASCADE,
   actor_user_id INTEGER NOT NULL REFERENCES users(id),
   action TEXT NOT NULL,
@@ -239,8 +239,8 @@ CREATE TABLE dispute_actions (
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE notifications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS notifications (
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   type TEXT NOT NULL,
   title TEXT NOT NULL,
@@ -250,8 +250,8 @@ CREATE TABLE notifications (
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE leaderboard_entries (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS leaderboard_entries (
+  id SERIAL PRIMARY KEY,
   scope TEXT NOT NULL CHECK (scope IN ('global', 'game', 'tournament', 'team')),
   game_id INTEGER REFERENCES games(id),
   tournament_id INTEGER REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -271,8 +271,8 @@ CREATE TABLE leaderboard_entries (
   UNIQUE (scope, game_id, tournament_id, team_id, user_id, period, week_start)
 );
 
-CREATE TABLE audit_log (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS audit_log (
+  id SERIAL PRIMARY KEY,
   actor_user_id INTEGER REFERENCES users(id),
   action TEXT NOT NULL,
   entity_type TEXT NOT NULL,
@@ -283,14 +283,14 @@ CREATE TABLE audit_log (
   created_at TEXT NOT NULL
 );
 
-CREATE INDEX idx_tournaments_status_start ON tournaments(status, start_at);
-CREATE INDEX idx_tournaments_game ON tournaments(game_id, status);
-CREATE INDEX idx_tp_tournament ON tournament_participants(tournament_id);
-CREATE INDEX idx_matches_tournament_round ON matches(tournament_id, round_number, match_number);
-CREATE INDEX idx_results_match ON results(match_id);
-CREATE INDEX idx_evidence_result ON evidence(result_id);
-CREATE INDEX idx_disputes_match ON disputes(match_id);
-CREATE INDEX idx_notifications_user_read ON notifications(user_id, read_at);
-CREATE INDEX idx_leaderboard_lookup ON leaderboard_entries(scope, game_id, tournament_id, team_id, period, week_start, points DESC);
-CREATE INDEX idx_audit_entity ON audit_log(entity_type, entity_id);
-CREATE INDEX idx_audit_created ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_tournaments_status_start ON tournaments(status, start_at);
+CREATE INDEX IF NOT EXISTS idx_tournaments_game ON tournaments(game_id, status);
+CREATE INDEX IF NOT EXISTS idx_tp_tournament ON tournament_participants(tournament_id);
+CREATE INDEX IF NOT EXISTS idx_matches_tournament_round ON matches(tournament_id, round_number, match_number);
+CREATE INDEX IF NOT EXISTS idx_results_match ON results(match_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_result ON evidence(result_id);
+CREATE INDEX IF NOT EXISTS idx_disputes_match ON disputes(match_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, read_at);
+CREATE INDEX IF NOT EXISTS idx_leaderboard_lookup ON leaderboard_entries(scope, game_id, tournament_id, team_id, period, week_start, points DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);

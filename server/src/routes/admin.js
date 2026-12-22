@@ -6,7 +6,7 @@ const { requireRole } = require('../middleware/rbac');
 
 router.get('/users', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const users = db.prepare(`SELECT id, email, username, display_name, role, status, created_at FROM users ORDER BY created_at DESC`).all();
+    const users = await db.all(`SELECT id, email, username, display_name, role, status, created_at FROM users ORDER BY created_at DESC`);
     return res.json(users);
   } catch (err) {
     console.error('admin users error:', err);
@@ -16,12 +16,12 @@ router.get('/users', authenticate, requireRole('admin'), async (req, res) => {
 
 router.get('/tournaments/stats', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const total = db.prepare(`SELECT COUNT(*) AS n FROM tournaments`).get().n;
-    const live = db.prepare(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'live'`).get().n;
-    const completed = db.prepare(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'completed'`).get().n;
-    const registrationOpen = db.prepare(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'registration_open'`).get().n;
-    const registrationClosed = db.prepare(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'registration_closed'`).get().n;
-    const draft = db.prepare(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'draft'`).get().n;
+    const total = (await db.get(`SELECT COUNT(*) AS n FROM tournaments`)).n;
+    const live = (await db.get(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'live'`)).n;
+    const completed = (await db.get(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'completed'`)).n;
+    const registrationOpen = (await db.get(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'registration_open'`)).n;
+    const registrationClosed = (await db.get(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'registration_closed'`)).n;
+    const draft = (await db.get(`SELECT COUNT(*) AS n FROM tournaments WHERE status = 'draft'`)).n;
     return res.json({ total, live, completed, registrationOpen, registrationClosed, draft });
   } catch (err) {
     console.error('admin tour stats error:', err);
@@ -31,8 +31,8 @@ router.get('/tournaments/stats', authenticate, requireRole('admin'), async (req,
 
 router.get('/teams/stats', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const total = db.prepare(`SELECT COUNT(*) AS n FROM teams`).get().n;
-    const active = db.prepare(`SELECT COUNT(*) AS n FROM teams WHERE owner_user_id IS NOT NULL`).get().n;
+    const total = (await db.get(`SELECT COUNT(*) AS n FROM teams`)).n;
+    const active = (await db.get(`SELECT COUNT(*) AS n FROM teams WHERE owner_user_id IS NOT NULL`)).n;
     return res.json({ total, active });
   } catch (err) {
     console.error('admin teams stats error:', err);
@@ -45,23 +45,23 @@ router.get('/search', authenticate, async (req, res) => {
     const q = req.query.q || '';
     if (!q) return res.json({ tournaments: [], teams: [], users: [] });
 
-    const tournaments = db.prepare(`
+    const tournaments = await db.all(`
       SELECT id, name, slug, type, format, status, visibility FROM tournaments
-      WHERE name LIKE ? OR slug LIKE ?
+      WHERE name LIKE $1 OR slug LIKE $2
       ORDER BY created_at DESC LIMIT 10
-    `).all(`%${q}%`, `%${q}%`);
+    `, [`%${q}%`, `%${q}%`]);
 
-    const teams = db.prepare(`
+    const teams = await db.all(`
       SELECT id, name, tag, region, slug FROM teams
-      WHERE name LIKE ? OR tag LIKE ? OR region LIKE ?
+      WHERE name LIKE $1 OR tag LIKE $2 OR region LIKE $3
       ORDER BY created_at DESC LIMIT 10
-    `).all(`%${q}%`, `%${q}%`, `%${q}%`);
+    `, [`%${q}%`, `%${q}%`, `%${q}%`]);
 
-    const users = db.prepare(`
+    const users = await db.all(`
       SELECT id, email, username, display_name, role FROM users
-      WHERE display_name LIKE ? OR username LIKE ? OR email LIKE ?
+      WHERE display_name LIKE $1 OR username LIKE $2 OR email LIKE $3
       ORDER BY display_name ASC LIMIT 20
-    `).all(`%${q}%`, `%${q}%`, `%${q}%`);
+    `, [`%${q}%`, `%${q}%`, `%${q}%`]);
 
     return res.json({ tournaments, teams, users });
   } catch (err) {

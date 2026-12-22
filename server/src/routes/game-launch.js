@@ -17,7 +17,7 @@ router.post('/launch', authenticate, requireRole('admin'), async (req, res) => {
     }
 
     // Validate game exists in DB
-    const game = db.prepare(`SELECT * FROM games WHERE slug = ?`).get(gameSlug);
+    const game = await db.get(`SELECT * FROM games WHERE slug = $1`, [gameSlug]);
     if (!game) {
       return res.status(404).json({ error: 'Game not found' });
     }
@@ -31,23 +31,18 @@ router.post('/launch', authenticate, requireRole('admin'), async (req, res) => {
         return res.status(400).json({ error: 'Invalid exe path: access outside games directory not allowed' });
       }
     } else {
-      // Default: look for {slug}.exe in games dir
-      fullExePath = path.join(GAMES_DIR, `${gameSlug}.exe`);
+      // Default: look for game binary in games dir (no .exe on Linux Render)
+      fullExePath = path.join(GAMES_DIR, `${gameSlug}`);
       if (!fs.existsSync(fullExePath)) {
-        return res.status(404).json({ error: 'Game .exe not found on server' });
+        return res.status(404).json({ error: 'Game binary not found on server' });
       }
     }
 
     // Log launch to audit trail
-    db.prepare(`
+    await db.query(`
       INSERT INTO audit_log (user_id, action, details, created_at)
-      VALUES (?, ?, ?, ?)
-    `).run(
-      req.user.sub,
-      'game_launch',
-      `game_slug=${gameSlug}, exe_path=${fullExePath}`,
-      new Date().toISOString()
-    );
+      VALUES ($1, $2, $3, $4)
+    `, [req.user.sub, 'game_launch', `game_slug=${gameSlug}, exe_path=${fullExePath}`, new Date().toISOString()]);
 
     // Launch the .exe process
     return new Promise((resolve, reject) => {

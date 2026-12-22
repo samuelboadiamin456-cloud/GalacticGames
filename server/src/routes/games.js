@@ -6,7 +6,7 @@ const { requireRole } = require('../middleware/rbac');
 
 router.get('/games', authenticate, async (req, res) => {
   try {
-    const games = db.prepare('SELECT * FROM games ORDER BY name').all();
+    const games = await db.all('SELECT * FROM games ORDER BY name');
     return res.json(games);
   } catch (err) {
     console.error('games error:', err);
@@ -16,7 +16,7 @@ router.get('/games', authenticate, async (req, res) => {
 
 router.get('/games/:id', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const game = db.prepare('SELECT * FROM games WHERE id = ?').get(req.params.id);
+    const game = await db.get('SELECT * FROM games WHERE id = $1', Number(req.params.id));
     if (!game) {
       return res.status(404).json({ error: 'Game not found' });
     }
